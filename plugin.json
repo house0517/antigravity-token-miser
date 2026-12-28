@@ -1,0 +1,15 @@
+{
+  "name": "token-monitor",
+  "displayName": "Token 实时监控",
+  "version": "1.0.0",
+  "description": "实时可视化展示对话上下文与今日 Token 消耗百分比，并在超长对话或跨时段冷启动续聊前自动预警。",
+  "logo": "assets/logo.svg",
+  "category": "Developer Tools",
+  "keywords": [
+    "token",
+    "monitor",
+    "context",
+    "compact",
+    "budget"
+  ]
+}

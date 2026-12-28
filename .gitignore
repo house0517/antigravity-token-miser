@@ -1,0 +1,16 @@
+# Runtime state & logs
+.hook_debug.log
+.handoff_state.json
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+
+# Node / UI build deps
+ui/node_modules/
+
+# OS
+.DS_Store
+Thumbs.db

@@ -1,0 +1,9 @@
+{
+  "context_warn_tokens": 120000,
+  "context_danger_tokens": 200000,
+  "daily_budget_fresh_tokens": 3000000,
+  "cold_start_gap_minutes": 15,
+  "cold_start_min_context_tokens": 80000,
+  "auto_handoff_tasks_md": true,
+  "handoff_retrigger_delta_tokens": 60000
+}

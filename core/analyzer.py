@@ -14,6 +14,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import unquote, urlparse
 
 ANTIGRAVITY_DIR = Path.home() / ".gemini" / "antigravity"
 BRAIN_DIR = ANTIGRAVITY_DIR / "brain"
@@ -66,8 +67,30 @@ def _parse_iso_utc(ts_str: str) -> Optional[datetime]:
         return None
 
 
+def _parse_workspace_info(workspace_uris_raw: str) -> Tuple[str, str]:
+    """从 workspace_uris JSON 字段提取首个本地工作区路径与可读项目名。"""
+    if not workspace_uris_raw:
+        return "", ""
+    try:
+        uris = json.loads(workspace_uris_raw)
+        if not isinstance(uris, list) or not uris:
+            return "", ""
+        first = str(uris[0]).strip()
+        if not first:
+            return "", ""
+        if first.startswith("file://"):
+            ws_path = unquote(urlparse(first).path)
+        else:
+            ws_path = unquote(first)
+        ws_path = ws_path.rstrip("/")
+        proj_name = Path(ws_path).name if ws_path else ""
+        return ws_path, proj_name
+    except Exception:
+        return "", ""
+
+
 def _load_summary_meta() -> Dict[str, Dict[str, Any]]:
-    """只读方式加载 conversation_summaries.db 中的标题与父子关系。"""
+    """只读方式加载 conversation_summaries.db 中的标题、项目与父子关系。"""
     meta: Dict[str, Dict[str, Any]] = {}
     if not SUMMARY_DB.exists():
         return meta
@@ -76,16 +99,21 @@ def _load_summary_meta() -> Dict[str, Dict[str, Any]]:
         cur = conn.cursor()
         cur.execute(
             """
-            SELECT conversation_id, title, preview, parent_conversation_id, agent_name, nesting_depth
+            SELECT conversation_id, title, preview, parent_conversation_id, agent_name, nesting_depth,
+                   workspace_uris, project_id
             FROM conversation_summaries
             """
         )
-        for cid, title, preview, parent, agent, depth in cur.fetchall():
+        for cid, title, preview, parent, agent, depth, ws_raw, proj_id in cur.fetchall():
+            ws_path, proj_name = _parse_workspace_info(ws_raw or "")
             meta[cid] = {
                 "title": (title or preview or "(无标题)").strip(),
                 "parent": parent or "",
                 "agent": agent or "",
                 "depth": depth or 0,
+                "workspace_path": ws_path,
+                "project_name": proj_name,
+                "project_id": (proj_id or ws_path or "").strip(),
             }
         try:
             cur.execute("SELECT conversation_id, parent_id FROM conversation_parents")
@@ -359,11 +387,15 @@ def analyze_dashboard(config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]
         tot_inp_2d = t_fresh + t_cache + y_fresh + y_cache
         cache_hit_pct = round(((t_cache + y_cache) / tot_inp_2d) * 100.0, 1) if tot_inp_2d > 0 else 0.0
 
-        title = meta.get(root, {}).get("title") or root[:8]
+        root_meta = meta.get(root, {})
+        title = root_meta.get("title") or root[:8]
         conversations.append(
             {
                 "id": root,
                 "title": title,
+                "project_id": root_meta.get("project_id", ""),
+                "project_name": root_meta.get("project_name", ""),
+                "workspace_path": root_meta.get("workspace_path", ""),
                 "today_new": t_fresh + t_out,
                 "today_total": t_fresh + t_cache + t_out,
                 "today_calls": t_calls,
@@ -423,5 +455,5 @@ def analyze_dashboard(config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]
             "calls": yest_calls_sum,
         },
         "active_conversation": active_conv,
-        "conversations": conversations[:15],
+        "conversations": conversations[:20],
     }

@@ -92,6 +92,60 @@ let isRefreshing = false;
 let autoRefreshTimer = null;
 let canSendMessage = false;
 let handoffStatus = ''; // '', 'creating', 'done', 'error:...'
+let userEditedTitle = false;
+let nextSessionTitle = '';
+let selectedConvId = ''; // 锁定当前查看与交接的对话，防止多项目并行时 5s 轮询偷偷串台
+
+const GENERIC_TITLE_RE =
+  /^(read project tasks|understanding and usage|check token usage|continue project|\(无标题\)|新会话|[0-9a-f]{8})$/i;
+
+function isGenericTitle(title) {
+  const t = (title || '').trim();
+  if (!t) return true;
+  if (GENERIC_TITLE_RE.test(t)) return true;
+  // 匹配平台自动把“读取 Tasks.md”总结成的英文标题
+  if (/^read\s+project\s+tasks/i.test(t)) return true;
+  return false;
+}
+
+function getSelectedConversation(data) {
+  const conversations = data?.conversations || [];
+  const active = data?.active_conversation || null;
+  if (selectedConvId) {
+    const found = conversations.find((c) => c.id === selectedConvId);
+    if (found) return found;
+    if (active && active.id === selectedConvId) return active;
+  }
+  const fallback = active || conversations[0] || null;
+  if (fallback?.id) selectedConvId = fallback.id;
+  return fallback;
+}
+
+function computeNextTitle(target, conversations = []) {
+  const raw = (target?.title || '').trim();
+  const match = raw.match(/^(.*?)\s*续\s*(\d+)\s*$/);
+  let base = (match ? match[1] : raw).trim();
+  if (isGenericTitle(base)) {
+    base = (target?.project_name || '').trim() || '新会话';
+  }
+  let maxNum = match ? parseInt(match[2], 10) : 1;
+
+  // 严格按同项目隔离计算 续N，避免跨项目串号
+  const targetPid = (target?.project_id || '').trim();
+  const scoped = targetPid
+    ? conversations.filter((c) => (c?.project_id || '').trim() === targetPid)
+    : conversations;
+
+  for (const c of scoped) {
+    const t = (c?.title || '').trim();
+    const m = t.match(/^(.*?)\s*续\s*(\d+)\s*$/);
+    if (m && m[1].trim() === base) {
+      const n = parseInt(m[2], 10);
+      if (n > maxNum) maxNum = n;
+    }
+  }
+  return `${base} 续${maxNum + 1}`;
+}
 
 function render(data) {
   latestData = data;
@@ -100,8 +154,13 @@ function render(data) {
     return;
   }
 
-  const { today, yesterday, active_conversation: active, conversations = [], config, updated_at } = data;
+  const { today, yesterday, active_conversation: latestActive, conversations = [], config, updated_at } = data;
+  const active = getSelectedConversation(data);
+  const hasNewerOther = Boolean(latestActive && active && latestActive.id !== active.id);
   const currentPreset = detectPreset(config);
+  if (!userEditedTitle) {
+    nextSessionTitle = computeNextTitle(active, conversations);
+  }
 
   const activePct = active ? active.context_pct : 0;
   const activeLevel = active ? active.level : 'green';
@@ -154,10 +213,16 @@ function render(data) {
           if (c.cold_spikes > 0) tags.push(`<span class="tag tag-muted">重算×${c.cold_spikes}</span>`);
           if (c.subagent_count > 0) tags.push(`<span class="tag tag-muted">+${c.subagent_count}子代理</span>`);
 
+          const isSelected = Boolean(active && c.id === active.id);
+          const projBadge = c.project_name
+            ? `<span class="tag tag-proj" title="${escapeHtml(c.workspace_path || c.project_name)}">${escapeHtml(c.project_name)}</span>`
+            : '';
+
           return `
-            <div class="conv-item">
+            <div class="conv-item ${isSelected ? 'selected' : ''}" data-conv-id="${escapeHtml(c.id)}" title="点击锁定此对话作为当前监控与交接来源">
               <div class="conv-top">
                 <span class="dot" style="background:${col}"></span>
+                ${projBadge}
                 <span class="conv-title" title="${escapeHtml(c.title)}">${escapeHtml(c.title)}</span>
                 <span class="conv-new">${fmt(c.two_day_new)}</span>
               </div>
@@ -177,15 +242,30 @@ function render(data) {
         .join('')
     : `<div class="empty">近两日暂无对话记录</div>`;
 
+  const activeProjText = active?.project_name ? active.project_name : '无项目工作区';
   const handoffActionHtml = canSendMessage
     ? `
       <div class="handoff-bar">
+        <div class="handoff-scope-row">
+          <span class="scope-info" title="${escapeHtml(active?.workspace_path || active?.title || '')}">
+            📌 锁定项目：<b>${escapeHtml(activeProjText)}</b>
+          </span>
+          ${
+            hasNewerOther
+              ? `<button id="btn-follow-latest" class="scope-switch-btn" title="切换到最新活跃对话：${escapeHtml(latestActive.project_name ? `[${latestActive.project_name}] ` : '')}${escapeHtml(latestActive.title)}">切到最新活跃</button>`
+              : `<span class="scope-hint">点击下方列表可切换</span>`
+          }
+        </div>
+        <div class="handoff-input-row">
+          <span class="handoff-label">新会话名</span>
+          <input id="input-handoff-title" class="handoff-input" type="text" value="${escapeHtml(nextSessionTitle)}" placeholder="例如：ESP32-S3 续2" />
+        </div>
         <button id="btn-new-handoff" class="handoff-btn" ${handoffStatus === 'creating' ? 'disabled' : ''}>
-          ${handoffStatus === 'creating' ? '正在创建新会话...' : '🚀 一键新开交接会话（自动读 Tasks.md）'}
+          ${handoffStatus === 'creating' ? '正在创建新会话...' : `🚀 一键新开「${escapeHtml(nextSessionTitle || '续2')}」`}
         </button>
         ${
           handoffStatus === 'done'
-            ? '<div class="handoff-msg ok">✅ 已在当前项目下新建会话并发送交接指令，请点击左侧项目列表中的新会话继续。</div>'
+            ? '<div class="handoff-msg ok">✅ 已在当前窗口所属项目下新建会话并发送交接指令，请点击左侧项目列表中的新会话继续。</div>'
             : handoffStatus.startsWith('error:')
             ? `<div class="handoff-msg err">⚠️ 创建失败：${escapeHtml(handoffStatus.slice(6))}</div>`
             : ''
@@ -267,6 +347,33 @@ function render(data) {
   `;
 
   document.getElementById('btn-refresh')?.addEventListener('click', () => refreshStats());
+  document.getElementById('btn-follow-latest')?.addEventListener('click', () => {
+    if (latestData?.active_conversation?.id) {
+      selectedConvId = latestData.active_conversation.id;
+      userEditedTitle = false;
+      handoffStatus = '';
+      render(latestData);
+    }
+  });
+  document.querySelectorAll('.conv-item[data-conv-id]').forEach((el) => {
+    el.addEventListener('click', () => {
+      const cid = el.getAttribute('data-conv-id');
+      if (cid && cid !== selectedConvId) {
+        selectedConvId = cid;
+        userEditedTitle = false;
+        handoffStatus = '';
+        if (latestData) render(latestData);
+      }
+    });
+  });
+  document.getElementById('input-handoff-title')?.addEventListener('input', (e) => {
+    userEditedTitle = true;
+    nextSessionTitle = e.target.value;
+    const btn = document.getElementById('btn-new-handoff');
+    if (btn && handoffStatus !== 'creating') {
+      btn.textContent = `🚀 一键新开「${nextSessionTitle.trim() || '续2'}」`;
+    }
+  });
   document.getElementById('btn-new-handoff')?.addEventListener('click', () => startHandoffConversation());
   document.getElementById('btn-handoff')?.addEventListener('click', () => {
     const cur = latestData?.config?.auto_handoff_tasks_md !== false;
@@ -295,6 +402,8 @@ app.onhostcontextchanged = (ctx) => {
 
 async function refreshStats() {
   if (isRefreshing) return;
+  // 用户正在编辑新会话名时暂停重绘，避免打断输入
+  if (document.activeElement?.id === 'input-handoff-title') return;
   isRefreshing = true;
   const btn = document.getElementById('btn-refresh');
   if (btn) btn.textContent = '刷新中...';
@@ -345,6 +454,8 @@ async function applyPreset(preset) {
 
 async function startHandoffConversation() {
   if (!canSendMessage || handoffStatus === 'creating') return;
+  const targetConv = getSelectedConversation(latestData);
+  const targetTitle = (nextSessionTitle || computeNextTitle(targetConv, latestData?.conversations)).trim();
   handoffStatus = 'creating';
   if (latestData) render(latestData);
   try {
@@ -353,7 +464,7 @@ async function startHandoffConversation() {
       content: [
         {
           type: 'text',
-          text: '请先读取项目根目录的 Tasks.md（如存在，并顺带确认 AGENTS.md）了解当前项目目标、已完成事项、关键文件与下一步待办。读完后用 5 行以内简述当前状态，然后等待我的下一步指令。',
+          text: `【${targetTitle}】请先读取当前工作区根目录的 Tasks.md（如存在，顺带确认 AGENTS.md），用 5 行以内简述当前项目进度，然后等待我的下一步指令。`,
         },
       ],
       _meta: {

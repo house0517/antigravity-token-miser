@@ -20,7 +20,7 @@ from core.analyzer import DEFAULT_CONFIG_PATH, analyze_dashboard, format_tokens,
 
 APP_URI = "ui://token-monitor/dashboard.html"
 HTML_PATH = PLUGIN_ROOT / "ui" / "dist" / "dashboard.html"
-SERVER_INFO = {"name": "token-monitor", "version": "1.0.0"}
+SERVER_INFO = {"name": "token-monitor", "version": "1.0.1"}
 
 TOOLS = [
     {

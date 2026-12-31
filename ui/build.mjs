@@ -107,6 +107,65 @@ const html = `<!doctype html>
 
     .handoff-bar {
       margin-bottom: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .handoff-scope-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--tm-text-2);
+    }
+    .scope-info {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .scope-info b {
+      color: var(--tm-text);
+    }
+    .scope-switch-btn {
+      flex-shrink: 0;
+      background: rgba(37,99,235,0.14);
+      color: var(--tm-accent);
+      border: 1px solid rgba(37,99,235,0.3);
+      border-radius: 999px;
+      padding: 1px 8px;
+      font-size: 10.5px;
+      cursor: pointer;
+    }
+    .scope-switch-btn:hover { opacity: 0.85; }
+    .scope-hint {
+      flex-shrink: 0;
+      font-size: 10.5px;
+      opacity: 0.75;
+    }
+    .handoff-input-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .handoff-label {
+      font-size: 11px;
+      color: var(--tm-text-2);
+      flex-shrink: 0;
+    }
+    .handoff-input {
+      flex: 1;
+      min-width: 0;
+      background: var(--tm-bg-2);
+      color: var(--tm-text);
+      border: 1px solid var(--tm-border);
+      border-radius: 7px;
+      padding: 5px 8px;
+      font-size: 12px;
+      outline: none;
+    }
+    .handoff-input:focus {
+      border-color: var(--tm-accent);
     }
     .handoff-btn {
       width: 100%;
@@ -241,6 +300,24 @@ const html = `<!doctype html>
       border: 1px solid var(--tm-border);
       border-radius: 9px;
       padding: 8px 10px;
+      cursor: pointer;
+      transition: border-color 0.15s ease;
+    }
+    .conv-item:hover {
+      border-color: rgba(96,165,250,0.45);
+    }
+    .conv-item.selected {
+      border-color: var(--tm-accent);
+      box-shadow: 0 0 0 1px rgba(96,165,250,0.28);
+    }
+    .tag-proj {
+      background: rgba(37,99,235,0.14);
+      color: var(--tm-accent);
+      flex-shrink: 0;
+      max-width: 96px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .conv-top {
       display: flex;
